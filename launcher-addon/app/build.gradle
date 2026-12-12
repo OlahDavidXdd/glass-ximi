@@ -38,7 +38,7 @@ if (providers.gradleProperty('buildRustNative').orNull == 'true') {
                 '-t', 'x86',
                 '-o', file('src/main/jniLibs').absolutePath,
                 'build', '--release', '--manifest-path',
-                file('../native/Cargo.toml').absolutePath
+                rootProject.file('../native/Cargo.toml').absolutePath
     }
     tasks.named('preBuild').configure { dependsOn tasks.named('buildRustNative') }
 }
