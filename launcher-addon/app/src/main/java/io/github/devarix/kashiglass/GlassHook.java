@@ -68,6 +68,13 @@ public final class GlassHook implements IXposedHookLoadPackage {
         final WeakIdentity lastTag=new WeakIdentity(),lastParentTag=new WeakIdentity();
         boolean resolveCached,blurFailed;
         int lastRadius,lastWidth,lastHeight;
+        // Per-frame scratch: avoids repeated string building, Xposed field traffic and closure
+        // allocation while an icon is being redrawn.
+        Artwork artwork;
+        Bitmap lastGlyph;
+        String lastIconKey,cachedKey,cachedKeyPkg,cachedKeyStyle;
+        LiveIconBinding.Slot slot;
+        java.util.function.Function<Bitmap,Drawable> factory;
     }
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam param) throws Throwable {
         if(!GlassConfig.LAUNCHER.equals(param.packageName)||!GlassConfig.LAUNCHER.equals(param.processName))return;
@@ -254,11 +261,21 @@ public final class GlassHook implements IXposedHookLoadPackage {
         if(isIcon(view))apply(view);
         if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)walk(group.getChildAt(i));}
     }
-    private static boolean isIcon(Object object){
-        if(!(object instanceof View))return false;
-        for(Class<?> type=object.getClass();type!=null;type=type.getSuperclass())if(type.getName().equals("com.miui.home.icon.LauncherIconImageView")||type.getName().equals("com.miui.home.launcher.ShortcutIcon"))return true;
-        return false;
-    }
+    // Hot: probed from every ImageView.onDraw before-hook, i.e. per icon per frame. Cache the
+    // superclass walk per Class instead of comparing class names on each call.
+    private static final ClassValue<Boolean> ICON_CLASS=new ClassValue<Boolean>(){@Override protected Boolean computeValue(Class<?> type){
+        for(Class<?> current=type;current!=null;current=current.getSuperclass()){String name=current.getName();
+            if("com.miui.home.icon.LauncherIconImageView".equals(name)||"com.miui.home.launcher.ShortcutIcon".equals(name))return Boolean.TRUE;}
+        return Boolean.FALSE;}};
+    private static final ClassValue<Boolean> INFO_CLASS=new ClassValue<Boolean>(){@Override protected Boolean computeValue(Class<?> type){
+        for(Class<?> current=type;current!=null;current=current.getSuperclass()){String name=current.getName();
+            if("com.miui.home.launcher.ShortcutInfo".equals(name)||"com.miui.home.launcher.AppInfo".equals(name))return Boolean.TRUE;}
+        return Boolean.FALSE;}};
+    private static boolean isIcon(Object object){return object instanceof View&&ICON_CLASS.get(object.getClass()).booleanValue();}
+    // Constant probe orders for package resolution; allocated once instead of per lookup.
+    private static final String[] RESOLVE_METHODS={"getShortcutInfo","getItemInfo"},RESOLVE_FIELDS={"mInfo","mItemInfo","mShortcutInfo"};
+    private static final String[] INFO_METHODS={"getIntent","getComponentName","getComponent"},INFO_FIELDS={"mIntent","intent","mComponentName","componentName"};
+    private static final String[] INFO_PACKAGE_METHODS={"getTargetPackage","getPackageName"},INFO_PACKAGE_FIELDS={"mPackageName","packageName"};
     private static State state(View view){State s=STATES.get(view);if(s==null){s=new State();s.original=getIconDrawable(view);if(s.original!=null)s.visibility.alpha=s.original.getAlpha();
             Object mask=field(view,"mTransparentDrawable");if(view instanceof android.widget.TextView&&mask instanceof Drawable&&((android.widget.TextView)view).getCompoundDrawables()[1]==mask)s.visibility.hidden=true;
             STATES.put(view,s);XposedHelpers.setAdditionalInstanceField(view,"devarix_visibility",s.visibility);s.originalKey=resolve(view);s.visibility.bind(s.originalKey);}return s;}
@@ -310,7 +327,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
             if(!(value instanceof Artwork))return null;Artwork artwork=(Artwork)value;
             Bitmap ready=snapshotForKey(artwork.key);return ready!=null?ready:snapshotForGlyph(artwork.key,artwork.glyph);
         }
-        boolean appInfo=false;for(Class<?> type=target.getClass();type!=null;type=type.getSuperclass())if(type.getName().equals("com.miui.home.launcher.ShortcutInfo")||type.getName().equals("com.miui.home.launcher.AppInfo")){appInfo=true;break;}
+        boolean appInfo=INFO_CLASS.get(target.getClass()).booleanValue();
         return appInfo?snapshotForKey(fromInfo(target)):null;
     }
     private static Bitmap snapshotForKey(String pkg){
@@ -332,6 +349,12 @@ public final class GlassHook implements IXposedHookLoadPackage {
         if(key!=null&&trusted!=null)ICONS.put(assetKey(key),trusted);
     }
     private static String assetKey(String pkg){return style+":"+(pkg==null?"":pkg);}
+    // Asset keys are rebuilt on every apply pass; memoize per view so the composite string is only
+    // allocated when the package or the selected style actually changes.
+    private static String keyFor(State state,String pkg){
+        if(state.cachedKey!=null&&Objects.equals(state.cachedKeyStyle,style)&&Objects.equals(state.cachedKeyPkg,pkg))return state.cachedKey;
+        String key=assetKey(pkg);state.cachedKey=key;state.cachedKeyPkg=pkg;state.cachedKeyStyle=style;return key;
+    }
     private static Drawable makeDrawable(View view,Bitmap bitmap){Drawable result="liquid".equals(style)||GlassConfig.automaticKey(resolve(view))?new LiquidGlassDrawable(view,bitmap,wallpaper,blur,radius,GlassHook::report):new BitmapDrawable(view.getResources(),OwnedTransitionDrawable.copy(bitmap));result.setAlpha(state(view).visibility.alpha);return result;}
     private static void refreshLiquid(){if(wallpaper!=null&&snapshotWallpaperVersion!=wallpaper.version()){snapshotWallpaperVersion=wallpaper.version();TRANSITIONS.evictAll();debug("TRANSITION_CACHE","Wallpaper content changed; snapshots cleared");}if(surfaces!=null)surfaces.invalidate();if(!enabled)return;for(View view:new ArrayList<>(STATES.keySet()))if(view!=null){apply(view);view.invalidate();}}
     private static void initialize(){
@@ -402,8 +425,8 @@ public final class GlassHook implements IXposedHookLoadPackage {
         View current=view;
         for(int depth=0;current!=null&&depth<5;depth++){
             String result=fromInfo(current.getTag());if(result!=null){state.resolvedPackage=result;return result;}
-            for(String method:new String[]{"getShortcutInfo","getItemInfo"}){result=fromInfo(call(current,method));if(result!=null){state.resolvedPackage=result;return result;}}
-            for(String field:new String[]{"mInfo","mItemInfo","mShortcutInfo"}){result=fromInfo(field(current,field));if(result!=null){state.resolvedPackage=result;return result;}}
+            for(String method:RESOLVE_METHODS){result=fromInfo(call(current,method));if(result!=null){state.resolvedPackage=result;return result;}}
+            for(String field:RESOLVE_FIELDS){result=fromInfo(field(current,field));if(result!=null){state.resolvedPackage=result;return result;}}
             current=current.getParent() instanceof View?(View)current.getParent():null;
         }
         return null;
@@ -412,10 +435,10 @@ public final class GlassHook implements IXposedHookLoadPackage {
         if(info==null)return null;
         if(info instanceof Intent){ComponentName component=((Intent)info).getComponent();return component==null?GlassConfig.iconKey(((Intent)info).getPackage(),null,packages,automatic):GlassConfig.iconKey(component.getPackageName(),component.getClassName(),packages,automatic);}
         if(info instanceof ComponentName){ComponentName component=(ComponentName)info;return GlassConfig.iconKey(component.getPackageName(),component.getClassName(),packages,automatic);}
-        for(String method:new String[]{"getIntent","getComponentName","getComponent"}){Object result=call(info,method);if(result instanceof Intent||result instanceof ComponentName){String pkg=fromInfo(result);if(pkg!=null)return pkg;}}
-        for(String name:new String[]{"mIntent","intent","mComponentName","componentName"}){Object result=field(info,name);if(result instanceof Intent||result instanceof ComponentName){String pkg=fromInfo(result);if(pkg!=null)return pkg;}}
-        for(String method:new String[]{"getTargetPackage","getPackageName"}){Object result=call(info,method);if(result instanceof String){String key=GlassConfig.iconKey((String)result,null,packages,automatic);if(key!=null)return key;}}
-        for(String name:new String[]{"mPackageName","packageName"}){Object result=field(info,name);if(result instanceof String){String key=GlassConfig.iconKey((String)result,null,packages,automatic);if(key!=null)return key;}}
+        for(String method:INFO_METHODS){Object result=call(info,method);if(result instanceof Intent||result instanceof ComponentName){String pkg=fromInfo(result);if(pkg!=null)return pkg;}}
+        for(String name:INFO_FIELDS){Object result=field(info,name);if(result instanceof Intent||result instanceof ComponentName){String pkg=fromInfo(result);if(pkg!=null)return pkg;}}
+        for(String method:INFO_PACKAGE_METHODS){Object result=call(info,method);if(result instanceof String){String key=GlassConfig.iconKey((String)result,null,packages,automatic);if(key!=null)return key;}}
+        for(String name:INFO_PACKAGE_FIELDS){Object result=field(info,name);if(result instanceof String){String key=GlassConfig.iconKey((String)result,null,packages,automatic);if(key!=null)return key;}}
         return null;
     }
     private static Object call(Object object,String method){try{return XposedHelpers.callMethod(object,method);}catch(Throwable ignored){return null;}}
@@ -427,33 +450,42 @@ public final class GlassHook implements IXposedHookLoadPackage {
         if(Looper.myLooper()!=Looper.getMainLooper()){MAIN.post(()->apply(view));return;}
         if(context==null||INTERNAL.get())return;
         State state=state(view);String pkg=resolve(view);
+        // Steady-state fast path. An ImageView's drawable is the authoritative drawing slot, so when
+        // it is still the artwork we installed there is nothing to do. Without this, every redraw of
+        // every icon rebuilt asset keys, wrote Xposed fields and allocated closures (see below).
+        if(screenMatch&&state.applied&&pkg!=null&&pkg.equals(state.packageName)&&view instanceof ImageView&&state.binding.owns(((ImageView)view).getDrawable()))return;
         if(state.visibility.bind(pkg))sample("rebind:"+pkg,"Reset recycled source visibility for "+pkg);
         if(view instanceof ImageView&&state.visibility.hidden)return;
-        Object previous=XposedHelpers.getAdditionalInstanceField(view,"devarix_artwork");
-        if(previous instanceof Artwork&&!Objects.equals(((Artwork)previous).key,pkg))XposedHelpers.removeAdditionalInstanceField(view,"devarix_artwork");
-        if(pkg!=null)XposedHelpers.setAdditionalInstanceField(view,"devarix_icon_key",pkg);
-        Object tag=view.getTag();
-        sample(view.getClass().getName()+":"+pkg+":"+(tag==null?"null":tag.getClass().getName()),"view="+view.getClass().getName()+" mapping="+pkg+" tagType="+(tag==null?"null":tag.getClass().getName()));
+        Artwork previous=state.artwork;
+        if(previous!=null&&!Objects.equals(previous.key,pkg)){state.artwork=null;previous=null;XposedHelpers.removeAdditionalInstanceField(view,"devarix_artwork");}
+        if(pkg!=null&&!pkg.equals(state.lastIconKey)){state.lastIconKey=pkg;XposedHelpers.setAdditionalInstanceField(view,"devarix_icon_key",pkg);}
+        if(debugEnabled&&SAMPLES.size()<60){Object tag=view.getTag();
+            sample(view.getClass().getName()+":"+pkg+":"+(tag==null?"null":tag.getClass().getName()),"view="+view.getClass().getName()+" mapping="+pkg+" tagType="+(tag==null?"null":tag.getClass().getName()));}
         if(!enabled||pkg==null){restore(view,state);return;}
-        Bitmap bitmap=state.binding.trusted(assetKey(pkg));
-        if(bitmap!=null)ICONS.put(assetKey(pkg),bitmap);
-        else bitmap=ICONS.get(assetKey(pkg));
-        if(bitmap!=null&&bitmap.isRecycled()){ICONS.remove(assetKey(pkg));bitmap=null;}
+        String key=keyFor(state,pkg);
+        Bitmap bitmap=state.binding.trusted(key);
+        if(bitmap!=null)ICONS.put(key,bitmap);
+        else bitmap=ICONS.get(key);
+        if(bitmap!=null&&bitmap.isRecycled()){ICONS.remove(key);bitmap=null;}
         if(bitmap==null&&GlassConfig.automaticKey(pkg)&&pkg.equals(state.originalKey)){
             Drawable original=state.original!=null?state.original:getIconDrawable(view);
-            try{Bitmap captured=AutoGlyph.capture(original);if(captured!=null){bitmap=AutoGlyph.generate(captured);captured.recycle();ICONS.put(assetKey(pkg),bitmap);sample("generated:"+pkg,"Automatic silver glyph generated for "+pkg);}}
+            try{Bitmap captured=AutoGlyph.capture(original);if(captured!=null){bitmap=AutoGlyph.generate(captured);captured.recycle();ICONS.put(key,bitmap);sample("generated:"+pkg,"Automatic silver glyph generated for "+pkg);}}
             catch(Throwable e){error("AUTO_GLYPH_ERROR",e);}
         }
         if(bitmap==null){if(state.applied&&!pkg.equals(state.packageName))restore(view,state);if(!GlassConfig.automaticKey(pkg))load(pkg,view);return;}
-        XposedHelpers.setAdditionalInstanceField(view,"devarix_icon_glyph",bitmap);
-        if(!(previous instanceof Artwork)||((Artwork)previous).glyph!=bitmap||!pkg.equals(((Artwork)previous).key))XposedHelpers.setAdditionalInstanceField(view,"devarix_artwork",new Artwork(pkg,bitmap));
+        if(state.lastGlyph!=bitmap){state.lastGlyph=bitmap;XposedHelpers.setAdditionalInstanceField(view,"devarix_icon_glyph",bitmap);}
+        if(previous==null||previous.glyph!=bitmap||!pkg.equals(previous.key)){Artwork artwork=new Artwork(pkg,bitmap);state.artwork=artwork;XposedHelpers.setAdditionalInstanceField(view,"devarix_artwork",artwork);}
         if(!state.applied&&state.original==null)state.original=getIconDrawable(view);
+        // Reuse the slot indirection and the drawable factory across frames: both used to allocate a
+        // capture object on every pass even when repair() short-circuits.
+        if(state.slot==null){final WeakReference<View> ownerRef=new WeakReference<>(view);state.slot=new LiveIconBinding.Slot(){
+            public Drawable get(){return getIconDrawable(ownerRef.get());}
+            public void set(Drawable drawable){View target=ownerRef.get();if(target!=null)setIconDrawable(target,drawable);}
+        };}
+        if(state.factory==null){final WeakReference<View> ownerRef=new WeakReference<>(view);state.factory=source->{View target=ownerRef.get();return target==null?null:makeDrawable(target,source);};}
         boolean repaired;
         INTERNAL.set(true);try{
-            repaired=state.binding.repair(assetKey(pkg),bitmap,new LiveIconBinding.Slot(){
-                public Drawable get(){return getIconDrawable(view);}
-                public void set(Drawable drawable){setIconDrawable(view,drawable);}
-            },source->makeDrawable(view,source));
+            repaired=state.binding.repair(key,bitmap,state.slot,state.factory);
             repairDrawingSlot(view,state);
         }finally{INTERNAL.set(false);}
         state.applied=true;state.packageName=pkg;
@@ -541,6 +573,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
     }
     private static void restore(View view,State state){
         clearBlur(view,state);
+        state.artwork=null;
         XposedHelpers.removeAdditionalInstanceField(view,"devarix_artwork");
         if(state.applied){INTERNAL.set(true);try{if(view instanceof ImageView)setIconDrawable(view,state.original);else{XposedHelpers.callMethod(view,"setIconDrawable",state.original,null);if(state.original!=null)state.original.setAlpha(state.visibility.alpha);Object mask=field(view,"mTransparentDrawable");if(state.visibility.hidden&&mask instanceof Drawable)XposedHelpers.callMethod(view,"applyCompoundDrawables",mask);}}finally{INTERNAL.set(false);}state.applied=false;state.packageName=null;}
         state.binding.clear();
