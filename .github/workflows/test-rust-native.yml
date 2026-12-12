@@ -112,5 +112,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release-output/* --verify-tag --prerelease --latest=false \
-            --title 'Rust Native Icon Processing Preview' --notes-file native/PREVIEW_NOTES.md
+          title='Rust Native Icon Processing Preview'
+          # The release may already exist if the tag was created from the GitHub web UI.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-output/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --prerelease --latest=false --title "$title" --notes-file native/PREVIEW_NOTES.md
+          else
+            gh release create "$GITHUB_REF_NAME" release-output/* --verify-tag --prerelease --latest=false --title "$title" --notes-file native/PREVIEW_NOTES.md
+          fi
