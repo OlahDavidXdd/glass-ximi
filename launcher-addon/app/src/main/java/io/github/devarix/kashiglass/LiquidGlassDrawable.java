@@ -39,9 +39,10 @@ final class LiquidGlassDrawable extends Drawable {
     private Shader outerLight,innerLight;
     private float rimRadius,rimWidth;
     private final RectF target=new RectF();
+    private final RectF alphaBounds=new RectF();
     private RuntimeShader shader;
     private final Paint glass=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private boolean broken,pollQueued,reportedSoftware;
+    private boolean broken,pollQueued,reportedSoftware,reportedLens;
     private final int[] position=new int[2];
     private final float[] matrixValues=new float[9];
     private long lastPose;
@@ -61,13 +62,13 @@ final class LiquidGlassDrawable extends Drawable {
         if(!canvas.isHardwareAccelerated()&&!reportedSoftware){reportedSoftware=true;status.accept("QWEA0 lens unavailable on a software canvas. Static fallback only.");}
         queuePoll(view);lastPose=pose(view);
         if(screenMatching&&blur)nativeBackdrop.draw(canvas,view,b,GlassSurface.radius(b.width(),b.height(),surface,view.getResources().getDisplayMetrics().density),Math.round(strength*view.getResources().getDisplayMetrics().density),alpha,status);
-        int saved=alpha==255?canvas.save():canvas.saveLayerAlpha(new RectF(b),alpha);
+        int saved=alpha==255?canvas.save():canvas.saveLayerAlpha(alphaBounds.set(b),alpha);
         try{
             boolean drawn=false;
             if(!screenMatching&&!broken&&canvas.isHardwareAccelerated()&&backdrop.isAvailable())try{drawn=drawLens(canvas,view,b);}catch(Throwable e){broken=true;status.accept("QWEA0 lens unavailable on this driver: "+e.getClass().getSimpleName()+". Showing the clearly marked static fallback.");}
             if(!drawn&&!screenMatching){
                 if(surface==GlassSurface.ICON&&plate!=null){target.set(b);int savedAlpha=foreground.getAlpha();foreground.setAlpha(160);canvas.drawBitmap(plate,null,target,foreground);foreground.setAlpha(savedAlpha);}
-                else if(surface!=GlassSurface.ICON){glass.setShader(null);glass.setColor(0x38636363);float r=GlassSurface.radius(b.width(),b.height(),surface,view.getResources().getDisplayMetrics().density);canvas.drawRoundRect(new RectF(b),r,r,glass);glass.setColor(Color.WHITE);}
+                else if(surface!=GlassSurface.ICON){glass.setShader(null);glass.setColor(0x38636363);float r=GlassSurface.radius(b.width(),b.height(),surface,view.getResources().getDisplayMetrics().density);canvas.drawRoundRect(alphaBounds.set(b),r,r,glass);glass.setColor(Color.WHITE);}
             }
             drawSurface(canvas,b,view.isPressed());
             if(glyph!=null){target.set(b);canvas.drawBitmap(glyph,null,target,symbol);}
@@ -101,7 +102,7 @@ final class LiquidGlassDrawable extends Drawable {
         try{captured=surface==GlassSurface.ICON?backdrop.draw(recording,view,b,margin):backdrop.drawSurface(recording,view,b,margin);}finally{node.endRecording();}
         if(!captured)return false;
         canvas.drawRenderNode(node);
-        status.accept("QWEA0 refraction/blur render commands submitted using a static wallpaper. Physical-device appearance still needs verification.");return true;
+        if(!reportedLens){reportedLens=true;status.accept("QWEA0 refraction/blur render commands submitted using a static wallpaper. Physical-device appearance still needs verification.");}return true;
     }
     private void drawSurface(Canvas canvas,Rect bounds,boolean pressed){
         if(!rimBounds.equals(bounds)){
