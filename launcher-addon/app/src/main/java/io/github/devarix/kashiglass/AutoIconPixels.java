@@ -5,6 +5,11 @@ final class AutoIconPixels {
     private AutoIconPixels(){}
     static int[] silver(int[] source,int size){
         if(size<1||source.length!=size*size)throw new IllegalArgumentException("Invalid square icon");
+        int[] nativeResult=NativeAutoIconPixels.silver(source,size);
+        if(nativeResult!=null)return nativeResult;
+        return silverJava(source,size);
+    }
+    private static int[] silverJava(int[] source,int size){
         int[] out=source.clone();
         int background=source[0];
         boolean flat=(background>>>24)>240;
@@ -19,7 +24,6 @@ final class AutoIconPixels {
                     if(next>=0&&!removed[next]&&distance(background,source[next])<54){removed[next]=true;queue[write++]=next;}
                 }
             }
-            // A solid tile or a photograph must not turn into an empty/near-empty glyph.
             int left=source.length-write;
             if(left>source.length/100&&left<source.length*9/10)for(int i=0;i<out.length;i++)if(removed[i])out[i]=0;
         }

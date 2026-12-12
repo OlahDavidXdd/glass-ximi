@@ -25,4 +25,22 @@ android {
         release { minifyEnabled false; if (managedStore) signingConfig signingConfigs.managed }
     }
 }
+
+// Rust is opt-in for ordinary Android Studio builds. CI enables it explicitly after
+// installing the Android NDK, Rust targets and cargo-ndk. Java remains the runtime fallback.
+if (providers.gradleProperty('buildRustNative').orNull == 'true') {
+    tasks.register('buildRustNative', Exec) {
+        workingDir rootProject.projectDir
+        commandLine 'cargo', 'ndk',
+                '-t', 'arm64-v8a',
+                '-t', 'armeabi-v7a',
+                '-t', 'x86_64',
+                '-t', 'x86',
+                '-o', file('src/main/jniLibs').absolutePath,
+                'build', '--release', '--manifest-path',
+                file('../native/Cargo.toml').absolutePath
+    }
+    tasks.named('preBuild').configure { dependsOn tasks.named('buildRustNative') }
+}
+
 dependencies { compileOnly 'de.robv.android.xposed:api:82'; testImplementation 'junit:junit:4.13.2' }
