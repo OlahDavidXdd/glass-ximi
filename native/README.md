@@ -18,10 +18,12 @@ then build from `launcher-addon`:
 
 ```sh
 cargo install cargo-ndk --locked
+cd ../native
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -t x86 \
-  -o app/build/rustJniLibs build --release --manifest-path ../native/Cargo.toml
+  -o ../launcher-addon/app/build/rustJniLibs build --release
 # The unit tests also load a host build of the library for the JNI parity test.
-cargo build --release --manifest-path ../native/Cargo.toml
+cargo build --release
+cd ../launcher-addon
 ./gradlew :app:assembleDebug -PbuildRustNative=true
 ```
 
