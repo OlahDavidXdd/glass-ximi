@@ -1,0 +1,5 @@
+{
+  "reason": "AutoIconPixels now tries the Rust JNI engine first. The Java algorithm is unchanged and remains the fallback; NativeParityTest compares their output.",
+  "original_source_sha256": "fa3e7051e24d32bb00ee1541fc1b3187f455784e213f59e8b0cb9241251b8985",
+  "updated_source_sha256": "89bdf7e373463731b992c0671a7fad407f2c5dc942239f739f774c64e6504193"
+}

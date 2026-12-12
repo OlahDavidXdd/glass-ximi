@@ -36,7 +36,10 @@ for unit_path in units:
  assert unit.get('failures')=='0' and unit.get('errors')=='0' and int(unit.get('skipped','0'))==0
  count+=int(unit.get('tests'))
 for name,digest in json.loads((root/'compatibility/preserved-renderers-0110.json').read_text()).items():
- if name not in ['LiquidGlassDrawable.java','NativeScreenBackdrop.java']:assert hashlib.sha256((root/'app/src/main/java/io/github/devarix/kashiglass'/name).read_bytes()).hexdigest()==digest,name
+ if name not in ['LiquidGlassDrawable.java','NativeScreenBackdrop.java','AutoIconPixels.java']:assert hashlib.sha256((root/'app/src/main/java/io/github/devarix/kashiglass'/name).read_bytes()).hexdigest()==digest,name
+pixels=json.loads((root/'compatibility/native-pixel-policy.json').read_text())
+assert pixels['original_source_sha256']==json.loads((root/'compatibility/preserved-renderers-0110.json').read_text())['AutoIconPixels.java']
+assert hashlib.sha256((root/'app/src/main/java/io/github/devarix/kashiglass/AutoIconPixels.java').read_bytes()).hexdigest()==pixels['updated_source_sha256']
 policy=json.loads((root/'compatibility/widget-live-policy-0180.json').read_text())
 assert policy['original_source_sha256']==json.loads((root/'compatibility/preserved-renderers-0110.json').read_text())['LiquidGlassDrawable.java']
 renderer=(root/'app/src/main/java/io/github/devarix/kashiglass/LiquidGlassDrawable.java').read_text()
