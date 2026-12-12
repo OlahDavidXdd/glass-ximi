@@ -24,7 +24,7 @@ final class NativeAutoIconPixels {
         if (!AVAILABLE) return null;
         try {
             int[] result = nativeSilver(pixels, size);
-            return result == pixels ? result : null;
+            return result != null && result.length == pixels.length ? result : null;
         } catch (LinkageError | RuntimeException error) {
             return null;
         }

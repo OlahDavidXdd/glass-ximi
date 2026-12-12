@@ -5,3 +5,4 @@
 *.pfx
 signing.properties
 keystore.properties
+native/target/

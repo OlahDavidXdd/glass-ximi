@@ -19,7 +19,9 @@ then build from `launcher-addon`:
 ```sh
 cargo install cargo-ndk --locked
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -t x86 \
-  -o app/src/main/jniLibs build --release --manifest-path ../native/Cargo.toml
+  -o app/build/rustJniLibs build --release --manifest-path ../native/Cargo.toml
+# The unit tests also load a host build of the library for the JNI parity test.
+cargo build --release --manifest-path ../native/Cargo.toml
 ./gradlew :app:assembleDebug -PbuildRustNative=true
 ```
 
@@ -28,8 +30,8 @@ Android's `preBuild` task. Ordinary Android Studio builds do not require Rust:
 `NativeAutoIconPixels` catches a missing native library and uses the equivalent
 Java implementation instead.
 
-The JNI method mutates and returns the supplied pixel array, avoiding a second
-Java array allocation. The transformation runs while generating a glyph, not
+The JNI method returns a new array and leaves the input untouched, matching the
+Java fallback. The transformation runs while generating a glyph, not
 inside the per-frame Drawable draw callback.
 
 ## Performance status

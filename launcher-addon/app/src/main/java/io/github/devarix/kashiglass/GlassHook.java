@@ -263,15 +263,14 @@ public final class GlassHook implements IXposedHookLoadPackage {
     }
     // Hot: probed from every ImageView.onDraw before-hook, i.e. per icon per frame. Cache the
     // superclass walk per Class instead of comparing class names on each call.
-    private static final ClassValue<Boolean> ICON_CLASS=new ClassValue<Boolean>(){@Override protected Boolean computeValue(Class<?> type){
-        for(Class<?> current=type;current!=null;current=current.getSuperclass()){String name=current.getName();
-            if("com.miui.home.icon.LauncherIconImageView".equals(name)||"com.miui.home.launcher.ShortcutIcon".equals(name))return Boolean.TRUE;}
-        return Boolean.FALSE;}};
-    private static final ClassValue<Boolean> INFO_CLASS=new ClassValue<Boolean>(){@Override protected Boolean computeValue(Class<?> type){
-        for(Class<?> current=type;current!=null;current=current.getSuperclass()){String name=current.getName();
-            if("com.miui.home.launcher.ShortcutInfo".equals(name)||"com.miui.home.launcher.AppInfo".equals(name))return Boolean.TRUE;}
-        return Boolean.FALSE;}};
-    private static boolean isIcon(Object object){return object instanceof View&&ICON_CLASS.get(object.getClass()).booleanValue();}
+    // java.lang.ClassValue needs API 34, but minSdk is 33.
+    private static final Map<Class<?>,Boolean> ICON_CLASS=new java.util.concurrent.ConcurrentHashMap<>(),INFO_CLASS=new java.util.concurrent.ConcurrentHashMap<>();
+    private static boolean extendsAny(Map<Class<?>,Boolean> cache,Class<?> type,String first,String second){
+        Boolean known=cache.get(type);if(known!=null)return known;
+        boolean found=false;for(Class<?> current=type;current!=null&&!found;current=current.getSuperclass()){String name=current.getName();found=first.equals(name)||second.equals(name);}
+        cache.put(type,found);return found;
+    }
+    private static boolean isIcon(Object object){return object instanceof View&&extendsAny(ICON_CLASS,object.getClass(),"com.miui.home.icon.LauncherIconImageView","com.miui.home.launcher.ShortcutIcon");}
     // Constant probe orders for package resolution; allocated once instead of per lookup.
     private static final String[] RESOLVE_METHODS={"getShortcutInfo","getItemInfo"},RESOLVE_FIELDS={"mInfo","mItemInfo","mShortcutInfo"};
     private static final String[] INFO_METHODS={"getIntent","getComponentName","getComponent"},INFO_FIELDS={"mIntent","intent","mComponentName","componentName"};
@@ -327,7 +326,7 @@ public final class GlassHook implements IXposedHookLoadPackage {
             if(!(value instanceof Artwork))return null;Artwork artwork=(Artwork)value;
             Bitmap ready=snapshotForKey(artwork.key);return ready!=null?ready:snapshotForGlyph(artwork.key,artwork.glyph);
         }
-        boolean appInfo=INFO_CLASS.get(target.getClass()).booleanValue();
+        boolean appInfo=extendsAny(INFO_CLASS,target.getClass(),"com.miui.home.launcher.ShortcutInfo","com.miui.home.launcher.AppInfo");
         return appInfo?snapshotForKey(fromInfo(target)):null;
     }
     private static Bitmap snapshotForKey(String pkg){

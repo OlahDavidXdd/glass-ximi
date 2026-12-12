@@ -29,6 +29,13 @@ android {
 // Rust is opt-in for ordinary Android Studio builds. CI enables it explicitly after
 // installing the Android NDK, Rust targets and cargo-ndk. Java remains the runtime fallback.
 if (providers.gradleProperty('buildRustNative').orNull == 'true') {
+    def rustJniLibs = layout.buildDirectory.dir('rustJniLibs').get().asFile
+    android.sourceSets.main.jniLibs.srcDir rustJniLibs
+    // Host library for the JNI parity test (build it with: cargo build --release).
+    android.testOptions.unitTests.all {
+        systemProperty 'java.library.path', rootProject.file('../native/target/release').absolutePath
+        systemProperty 'kashiglass.requireNative', 'true'
+    }
     tasks.register('buildRustNative', Exec) {
         workingDir rootProject.projectDir
         commandLine 'cargo', 'ndk',
@@ -36,7 +43,7 @@ if (providers.gradleProperty('buildRustNative').orNull == 'true') {
                 '-t', 'armeabi-v7a',
                 '-t', 'x86_64',
                 '-t', 'x86',
-                '-o', file('src/main/jniLibs').absolutePath,
+                '-o', rustJniLibs.absolutePath,
                 'build', '--release', '--manifest-path',
                 rootProject.file('../native/Cargo.toml').absolutePath
     }

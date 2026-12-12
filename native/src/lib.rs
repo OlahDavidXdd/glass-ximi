@@ -84,7 +84,7 @@ fn silver_pixels(source: &[i32], size: usize) -> Option<Vec<i32>> {
 
 #[no_mangle]
 pub extern "system" fn Java_io_github_devarix_kashiglass_NativeAutoIconPixels_nativeSilver(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     source: JIntArray,
     size: i32,
@@ -103,8 +103,10 @@ pub extern "system" fn Java_io_github_devarix_kashiglass_NativeAutoIconPixels_na
         let Some(output) = silver_pixels(&input, size) else {
             return Ok(ptr::null_mut());
         };
-        env.set_int_array_region(&source, 0, &output)?;
-        Ok(source.into_raw())
+        // Like the Java fallback, leave the caller's array untouched.
+        let result = env.new_int_array(len as i32)?;
+        env.set_int_array_region(&result, 0, &output)?;
+        Ok(result.into_raw())
     })();
     result.unwrap_or(ptr::null_mut())
 }

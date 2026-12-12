@@ -9,7 +9,7 @@ final class AutoIconPixels {
         if(nativeResult!=null)return nativeResult;
         return silverJava(source,size);
     }
-    private static int[] silverJava(int[] source,int size){
+    static int[] silverJava(int[] source,int size){
         int[] out=source.clone();
         int background=source[0];
         boolean flat=(background>>>24)>240;

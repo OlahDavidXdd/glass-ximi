@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'rust/**']
+    tags: ['rust-native-preview-*']
     paths:
       - native/**
-      - launcher-addon/app/src/main/java/io/github/devarix/kashiglass/AutoIconPixels.java
-      - launcher-addon/app/src/main/java/io/github/devarix/kashiglass/NativeAutoIconPixels.java
-      - launcher-addon/app/build.gradle
+      - launcher-addon/**
+      - verification/android-runtime/**
       - .github/workflows/test-rust-native.yml
 permissions:
   contents: read
@@ -28,13 +28,79 @@ jobs:
           target: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, i686-linux-android
       - name: Install Android NDK and cargo-ndk
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "ndk;27.2.12479018"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
-      - name: Run Rust tests
-        run: cargo test --manifest-path native/Cargo.toml --release
-      - name: Build native libraries and Android APK
+      - name: Test signing setup branches
+        run: python3 launcher-addon/scripts/test-signing.py
+      - name: Configure optional persistent signing
+        env:
+          DEVARIX_KEYSTORE_B64: ${{ secrets.DEVARIX_KEYSTORE_B64 }}
+          DEVARIX_STORE_PASSWORD: ${{ secrets.DEVARIX_STORE_PASSWORD }}
+          DEVARIX_KEY_PASSWORD: ${{ secrets.DEVARIX_KEY_PASSWORD }}
+          DEVARIX_KEY_ALIAS: ${{ secrets.DEVARIX_KEY_ALIAS }}
+        run: python3 launcher-addon/scripts/configure-signing.py
+      - name: Run Rust tests and build the host library
+        run: |
+          cargo test --manifest-path native/Cargo.toml --release
+          cargo build --manifest-path native/Cargo.toml --release
+      - name: Java-only fallback build (native disabled)
         working-directory: launcher-addon
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug -PbuildRustNative=true --no-daemon --console=plain
+        run: |
+          ./gradlew clean :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon --console=plain
+          if unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep '\.so$'; then
+            echo '::error::Java-only APK contains native libraries'; exit 1
+          fi
+      - name: Native build, unit tests (with JNI parity) and lint
+        working-directory: launcher-addon
+        run: ./gradlew clean :app:testDebugUnitTest :app:assembleDebug :app:lintDebug -PbuildRustNative=true --no-daemon --console=plain
+      - name: Android runtime tests
+        run: ./launcher-addon/gradlew -p verification/android-runtime test --no-daemon --console=plain
+      - name: Verify APK, ABIs and package
+        run: |
+          mkdir -p release-output
+          APK=release-output/devarix-Glass-Kashi-rust-native-preview.apk
+          cp launcher-addon/app/build/outputs/apk/debug/app-debug.apk "$APK"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          LLVM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$TOOLS/apksigner" verify --verbose "$APK"
+          "$TOOLS/zipalign" -c -P 16 4 "$APK"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            unzip -o -q "$APK" "lib/$abi/libkashiglass_native.so" -d "$RUNNER_TEMP/so"
+            so="$RUNNER_TEMP/so/lib/$abi/libkashiglass_native.so"
+            "$LLVM/llvm-nm" -D --defined-only "$so" | grep -q Java_io_github_devarix_kashiglass_NativeAutoIconPixels_nativeSilver
+            case $abi in arm64-v8a|x86_64)
+              "$LLVM/llvm-readelf" -lW "$so" | awk '$1=="LOAD" && $NF!="0x4000"{bad=1} END{exit bad}';;
+            esac
+            echo "$abi OK: $(file -b "$so")" | tee -a release-output/abis.txt
+          done
+          python3 launcher-addon/scripts/validate-apk.py "$APK" release-output/validation.json
+          "$TOOLS/apksigner" verify --print-certs "$APK" > release-output/signing.txt
+          python3 launcher-addon/scripts/record-signing.py release-output/validation.json release-output/signing.txt "$RUNNER_TEMP/devarix-signing-state.json"
+          cp native/Cargo.lock release-output/Cargo.lock
+          (cd release-output && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-native-preview
+          path: release-output
+          if-no-files-found: error
+  publish-preview:
+    if: startsWith(github.ref, 'refs/tags/rust-native-preview-')
+    needs: rust-and-android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-native-preview
+          path: release-output
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-output/* --verify-tag --prerelease --latest=false \
+            --title 'Rust Native Icon Processing Preview' --notes-file native/PREVIEW_NOTES.md

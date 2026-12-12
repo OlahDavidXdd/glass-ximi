@@ -26,8 +26,9 @@ jobs:
           target: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, i686-linux-android
       - name: Install Android NDK and cargo-ndk
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "ndk;27.2.12479018"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
@@ -42,6 +43,8 @@ jobs:
         run: python3 launcher-addon/scripts/configure-signing.py
       - name: Test Rust pixel engine
         run: cargo test --manifest-path native/Cargo.toml --release
+      - name: Build host library for the JNI parity test
+        run: cargo build --release --manifest-path native/Cargo.toml
       - name: Build and test standalone source
         working-directory: launcher-addon
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug -PbuildRustNative=true --no-daemon --console=plain
