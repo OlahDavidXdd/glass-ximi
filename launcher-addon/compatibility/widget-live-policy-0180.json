@@ -1,7 +1,7 @@
 {
   "reason": "Widgets explicitly request a live screen backdrop; legacy constructors continue to capture the selected global mode. Rendering methods/parameters are unchanged. Updated for per-frame allocation reuse (one RectF) and one-time lens status reporting; drawing parameters are unchanged.",
   "original_source_sha256": "6ccd9cd192c79084438147dfcbb9916118bbc78f73083f2c28f85296cc6409c4",
-  "updated_source_sha256": "09b2376a6202e2ac6ed0042da92cc5300dc85ccb95e7ff3b677567c6b034c769",
-  "render_methods_suffix_sha256": "c04b98611fbd95e127073aac8466e8dc559042a0693475a90b8da2b8ecd1c8f4",
+  "updated_source_sha256": "c712b3065851603e002b5e66f091228dcadbdbc99ba9e37f1df554f36cb2577e",
+  "render_methods_suffix_sha256": "4550693480a23bfc24b9fcd734ffaba5db31dcdabfd5afb0d7eb2d2a2620516b",
   "suffix_start": "    @Override public void draw(Canvas canvas)"
 }
