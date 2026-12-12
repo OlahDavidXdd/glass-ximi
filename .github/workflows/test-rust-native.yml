@@ -56,8 +56,18 @@ jobs:
       - name: Native build, unit tests (with JNI parity) and lint
         working-directory: launcher-addon
         run: ./gradlew clean :app:testDebugUnitTest :app:assembleDebug :app:lintDebug -PbuildRustNative=true --no-daemon --console=plain
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-android-33-35-${{ runner.os }}
       - name: Android runtime tests
-        run: ./launcher-addon/gradlew -p verification/android-runtime test --no-daemon --console=plain
+        run: |
+          # Maven Central sometimes answers 429 to shared runners.
+          for attempt in 1 2 3; do
+            ./launcher-addon/gradlew -p verification/android-runtime test --no-daemon --console=plain && exit 0
+            [ $attempt = 3 ] || sleep 90
+          done
+          exit 1
       - name: Verify APK, ABIs and package
         run: |
           mkdir -p release-output
