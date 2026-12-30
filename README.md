@@ -20,4 +20,6 @@ Developer: **devarix**
 
 [90% opacity v5](https://github.com/OlahDavidXdd/glass-ximi/releases/tag/gray-hd-v5) · [Opaque v4](https://github.com/OlahDavidXdd/glass-ximi/releases/tag/gray-hd-v4)
 
+**Earlier MTZ downloads:** [Gray HD v3](https://github.com/OlahDavidXdd/glass-ximi/releases/download/gray-hd-v3/Smoky_Glass_Solid_Gray_v3.mtz) · [Solid Blue v2](https://github.com/OlahDavidXdd/glass-ximi/releases/download/solid-blue-v2/Smoky_Glass_Solid_Blue_v2.mtz) · [Smoky Glass Backup](https://github.com/OlahDavidXdd/glass-ximi/releases/download/smoky-glass-backup-v1/Smoky_Glass_Backup.mtz)
+
 Archive, grayscale channels and opacity validated; not tested on-device. Based on Guofeng 26 Lite Edition by 一凡UI; [additional sources](gray-hd-v4/sources.md). Download the complete MTZ from Releases; the parts are build inputs.

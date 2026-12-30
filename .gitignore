@@ -5,3 +5,6 @@
 *.pfx
 signing.properties
 keystore.properties
+
+# Complete, packaged theme outputs belong in Releases; retain split build inputs.
+*.mtz
